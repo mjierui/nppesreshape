@@ -1,0 +1,19 @@
+Package: nppesreshape
+Title: Reshape the NPPES Provider File into Analysis-Ready Tables
+Version: 0.1.0
+Authors@R: person("Jeffrey", "Wen", role = c("aut", "cre"),
+    email = "your.email@example.com")
+Description: Converts the CMS National Plan and Provider Enumeration System
+    (NPPES) monthly dissemination file, which stores up to 15 taxonomy and
+    license slots side by side in one row per provider, into long Parquet
+    tables: one row per provider and taxonomy slot, plus a provider table with
+    5-digit ZIP codes, an advanced practice registered nurse (APRN) flag and
+    name-uniqueness counts. Runs out of core with 'duckdb', so the 11 GB file
+    is processed on an ordinary laptop. A slot is kept whenever its taxonomy
+    code is present, even if its license fields are blank.
+License: MIT + file LICENSE
+Encoding: UTF-8
+Depends: R (>= 4.1)
+Imports: DBI, duckdb
+Suggests: testthat (>= 3.0.0)
+Config/testthat/edition: 3
