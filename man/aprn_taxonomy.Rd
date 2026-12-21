@@ -5,12 +5,14 @@
 aprn_taxonomy()
 }
 \value{
-A data frame with columns \code{code}, \code{match} (\code{"prefix"} or
-\code{"exact"}) and \code{role}. 363L* nurse practitioner, 364S* clinical nurse
-specialist, 367500000X CRNA, 367A00000X certified nurse midwife.
+A named character vector: \code{"363L"} nurse practitioner and \code{"364S"}
+clinical nurse specialist (prefixes, matching every code that starts with them),
+\code{"367500000X"} CRNA and \code{"367A00000X"} certified nurse midwife (full codes,
+matched exactly).
 }
 \description{
-The codes used to set \code{is_aprn} in \code{\link{nppes_reshape}}.
+The default \code{aprn} group in \code{\link{nppes_reshape}}. Combine it with your own
+codes, e.g. \code{groups = list(np = aprn_taxonomy()[["nurse_practitioner"]])}.
 }
 \examples{
 aprn_taxonomy()

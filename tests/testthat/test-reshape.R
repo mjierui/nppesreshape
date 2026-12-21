@@ -57,7 +57,7 @@ test_that("counts are returned", {
   expect_equal(r$res$counts$providers, 4)
   expect_equal(r$res$counts$individuals, 3)
   expect_equal(r$res$counts$taxonomy_rows, 5)
-  expect_equal(r$res$counts$aprn_providers, 2)
+  expect_equal(r$res$counts$n_aprn, 2)
 })
 
 test_that("wrong file and existing output give clear errors", {
@@ -67,4 +67,39 @@ test_that("wrong file and existing output give clear errors", {
   expect_error(nppes_reshape(make_fixture(fixture_rows), "", quiet = TRUE))
   out <- dirname(r$res$files[[1]])
   expect_error(nppes_reshape(make_fixture(fixture_rows), out, quiet = TRUE), "already exists")
+})
+
+test_that("custom groups: prefix and exact codes, one flag and count each", {
+  out <- tempfile("grp_")
+  res <- nppes_reshape(make_fixture(fixture_rows), out, quiet = TRUE,
+                       groups = list(rn = "163w", fnp = "363LF0000X", midwife = "367A00000X"))
+  con <- DBI::dbConnect(duckdb::duckdb())
+  on.exit(DBI::dbDisconnect(con, shutdown = TRUE))
+  p <- DBI::dbGetQuery(con, sprintf("SELECT * FROM read_parquet('%s') ORDER BY npi",
+                                    res$files[["providers"]]))
+  expect_false("is_aprn" %in% names(p))
+  expect_equal(p$is_rn, c(TRUE, TRUE, FALSE, FALSE))        # lower-case code still matches
+  expect_equal(p$is_fnp, c(TRUE, FALSE, FALSE, FALSE))
+  expect_equal(p$is_midwife, c(FALSE, FALSE, TRUE, FALSE))
+  expect_equal(p$n_same_name_rn[1:2], c(2, 2))             # both Ann Smiths are RNs
+  expect_equal(p$n_same_name_fnp[1], 1)
+  expect_equal(res$counts$n_midwife, 1)
+})
+
+test_that("no groups gives the core columns only", {
+  res <- nppes_reshape(make_fixture(fixture_rows), tempfile("none_"), groups = list(), quiet = TRUE)
+  con <- DBI::dbConnect(duckdb::duckdb())
+  on.exit(DBI::dbDisconnect(con, shutdown = TRUE))
+  p <- DBI::dbGetQuery(con, sprintf("SELECT * FROM read_parquet('%s')", res$files[["providers"]]))
+  expect_false(any(grepl("^is_|^n_same_name_", names(p))))
+  expect_equal(nrow(p), 4)
+})
+
+test_that("bad groups give clear errors", {
+  f <- make_fixture(fixture_rows)
+  expect_error(nppes_reshape(f, tempfile(), groups = "363L", quiet = TRUE), "named list")
+  expect_error(nppes_reshape(f, tempfile(), groups = list("363L"), quiet = TRUE), "name")
+  expect_error(nppes_reshape(f, tempfile(), groups = list(`Bad Name` = "363L"), quiet = TRUE), "name")
+  expect_error(nppes_reshape(f, tempfile(), groups = list(x = "363L'; DROP"), quiet = TRUE), "letters and digits")
+  expect_error(nppes_reshape(f, tempfile(), groups = list(x = character()), quiet = TRUE), "letters and digits")
 })

@@ -13,7 +13,7 @@ license state and "primary" switch, stored side by side as 60 numbered columns. 
 | File | One row per | Columns |
 |---|---|---|
 | `nppes_taxonomy_long.parquet` | NPI × filled taxonomy slot | `npi`, `slot`, `taxonomy`, `license_number`, `license_state`, `is_primary` |
-| `nppes_providers.parquet` | NPI | entity type, names, middle initial, practice city/state, 5-digit ZIP, deactivation date, `name_key`, `is_aprn`, `n_same_name`, `n_same_name_aprn` |
+| `nppes_providers.parquet` | NPI | entity type, names, middle initial, practice city/state, 5-digit ZIP, deactivation date, `name_key`, `n_same_name`, and per provider group: `is_<group>`, `n_same_name_<group>` |
 
 ## Install
 
@@ -29,6 +29,23 @@ library(nppesreshape)
 res <- nppes_reshape("npidata_pfile_20260601-20260607.csv", "nppes_out")
 res$counts
 ```
+
+### Provider groups
+
+By default the provider table flags advanced practice registered nurses (APRNs).
+Define your own groups with taxonomy codes: a full 10-character code matches exactly,
+a shorter one matches every code that starts with it.
+
+```r
+nppes_reshape("npidata.csv", "nppes_out",
+              groups = list(aprn = aprn_taxonomy(),
+                            physician = c("207", "208"),
+                            pharmacist = "1835"))
+```
+
+Each group adds `is_<group>` (any slot has a taxonomy in the group) and
+`n_same_name_<group>` (how many group members share the name). Use `groups = list()`
+for none.
 
 Then query the output with duckdb, arrow or dplyr, for example all nurse practitioners
 licensed in Maine:
@@ -54,12 +71,12 @@ providers. `nppesreshape` keeps a slot whenever its taxonomy code is present.
 
 ## Definitions
 
-- **APRN**: any taxonomy starting 363L (nurse practitioner) or 364S (clinical nurse
-  specialist), or exactly 367500000X (CRNA) or 367A00000X (certified nurse midwife), in
-  any slot. See `aprn_taxonomy()`.
+- **APRN** (the default group): any taxonomy starting 363L (nurse practitioner) or 364S
+  (clinical nurse specialist), or exactly 367500000X (CRNA) or 367A00000X (certified
+  nurse midwife), in any slot. See `aprn_taxonomy()`.
 - **name_key**: `"FIRST|LAST"`, upper-cased and trimmed, for individuals (entity type 1)
-  only. `n_same_name` counts individuals with the same key; `n_same_name_aprn` counts
-  APRNs with the same key (filled for APRNs only).
+  only. `n_same_name` counts individuals with the same key; `n_same_name_<group>` counts
+  group members with the same key (filled for group members only).
 - **ZIP**: the first 5 characters of the practice ZIP+4, when they are digits.
 - Everything else is text exactly as written in the file.
 

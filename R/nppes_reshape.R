@@ -29,27 +29,48 @@
 }
 
 aprn_taxonomy <- function() {
-  data.frame(
-    code = c("363L", "364S", "367500000X", "367A00000X"),
-    match = c("prefix", "prefix", "exact", "exact"),
-    role = c("Nurse practitioner", "Clinical nurse specialist",
-             "Certified registered nurse anesthetist", "Certified nurse midwife"),
-    stringsAsFactors = FALSE
-  )
+  c(nurse_practitioner        = "363L",
+    clinical_nurse_specialist = "364S",
+    nurse_anesthetist         = "367500000X",
+    nurse_midwife             = "367A00000X")
 }
 
-.aprn_condition <- function(col) {
-  a <- aprn_taxonomy()
-  parts <- ifelse(a$match == "prefix",
-                  sprintf("%s LIKE %s", col, .ql(paste0(a$code, "%"))),
-                  sprintf("%s = %s", col, .ql(a$code)))
+# A 10-character code (a full NPPES taxonomy code) matches exactly; a shorter one
+# matches every taxonomy that starts with it.
+.taxonomy_condition <- function(codes, col = "taxonomy") {
+  parts <- ifelse(nchar(codes) >= 10,
+                  sprintf("%s = %s", col, .ql(codes)),
+                  sprintf("%s LIKE %s", col, .ql(paste0(codes, "%"))))
   paste0("(", paste(parts, collapse = " OR "), ")")
 }
 
-nppes_reshape <- function(input, out_dir, memory_limit = "8GB", overwrite = FALSE,
-                          quiet = FALSE) {
+.check_groups <- function(groups) {
+  if (!is.list(groups)) {
+    stop("groups must be a named list of taxonomy codes, e.g. list(aprn = aprn_taxonomy())",
+         call. = FALSE)
+  }
+  if (!length(groups)) return(groups)
+  nm <- names(groups)
+  if (is.null(nm) || any(!grepl("^[a-z][a-z0-9_]*$", nm)) || anyDuplicated(nm)) {
+    stop("each group needs a unique lower-case name (letters, digits, _), e.g. list(aprn = ...)",
+         call. = FALSE)
+  }
+  for (g in nm) {
+    codes <- groups[[g]]
+    if (!is.character(codes) || !length(codes) || anyNA(codes) ||
+        any(!grepl("^[0-9A-Za-z]{1,10}$", codes))) {
+      stop("group '", g, "' must be taxonomy codes or prefixes: letters and digits, 1 to 10 long",
+           call. = FALSE)
+    }
+  }
+  lapply(groups, toupper)   # NPPES writes taxonomy codes in upper case
+}
+
+nppes_reshape <- function(input, out_dir, groups = list(aprn = aprn_taxonomy()),
+                          memory_limit = "8GB", overwrite = FALSE, quiet = FALSE) {
   stopifnot(is.character(input), length(input) == 1,
             is.character(out_dir), length(out_dir) == 1, nzchar(input), nzchar(out_dir))
+  groups <- .check_groups(groups)
   if (!file.exists(input)) stop("input file not found: ", input, call. = FALSE)
   say <- function(...) if (!quiet) message(...)
 
@@ -108,10 +129,20 @@ nppes_reshape <- function(input, out_dir, memory_limit = "8GB", overwrite = FALS
   run(sprintf("CREATE TABLE tax_long AS %s", paste(arms, collapse = "\nUNION ALL\n")))
 
   say("[3/3] building the provider table ...")
+  # One is_<group> flag per group (any slot with a matching taxonomy), and one
+  # same-name count within each group, filled for members of that group only.
+  flag_sql <- vapply(names(groups), function(g) sprintf(
+    "n.npi IN (SELECT npi FROM tax_long WHERE %s) AS %s",
+    .taxonomy_condition(groups[[g]]), .qi(paste0("is_", g))), character(1))
+  count_sql <- vapply(names(groups), function(g) {
+    flag <- .qi(paste0("is_", g))
+    sprintf("CASE WHEN %s AND name_key IS NOT NULL
+                  THEN sum(CASE WHEN %s THEN 1 ELSE 0 END) OVER (PARTITION BY name_key) END AS %s",
+            flag, flag, .qi(paste0("n_same_name_", g)))
+  }, character(1))
   run(sprintf("
     CREATE TABLE providers AS
-    WITH aprn AS (SELECT DISTINCT npi FROM tax_long WHERE %s),
-    p AS (
+    WITH p AS (
       SELECT n.npi, n.entity_type, n.org_name, n.first_name, n.middle_name, n.last_name,
              CASE WHEN regexp_matches(upper(trim(n.middle_name)), '^[A-Z]')
                   THEN substr(upper(trim(n.middle_name)), 1, 1) END AS middle_initial,
@@ -120,31 +151,37 @@ nppes_reshape <- function(input, out_dir, memory_limit = "8GB", overwrite = FALS
                   THEN substr(n.practice_zip, 1, 5) END AS practice_zip5,
              n.deactivation_date,
              CASE WHEN n.entity_type = '1' AND n.first_name IS NOT NULL AND n.last_name IS NOT NULL
-                  THEN upper(trim(n.first_name)) || '|' || upper(trim(n.last_name)) END AS name_key,
-             a.npi IS NOT NULL AS is_aprn
-      FROM narrow n LEFT JOIN aprn a USING (npi)
+                  THEN upper(trim(n.first_name)) || '|' || upper(trim(n.last_name)) END AS name_key
+             %s
+      FROM narrow n
     )
     SELECT *,
-           CASE WHEN name_key IS NOT NULL THEN count(*) OVER (PARTITION BY name_key) END AS n_same_name,
-           CASE WHEN is_aprn AND name_key IS NOT NULL
-                THEN sum(CASE WHEN is_aprn THEN 1 ELSE 0 END) OVER (PARTITION BY name_key) END AS n_same_name_aprn
-    FROM p", .aprn_condition("taxonomy")))
+           CASE WHEN name_key IS NOT NULL THEN count(*) OVER (PARTITION BY name_key) END AS n_same_name
+           %s
+    FROM p",
+    paste0(", ", flag_sql, collapse = "\n             "),
+    paste0(", ", count_sql, collapse = "\n           ")))
 
   run(sprintf("COPY (SELECT * FROM tax_long ORDER BY npi, slot) TO %s (FORMAT PARQUET, COMPRESSION ZSTD)",
               .ql(out[["taxonomy_long"]])))
   run(sprintf("COPY (SELECT * FROM providers ORDER BY npi) TO %s (FORMAT PARQUET, COMPRESSION ZSTD)",
               .ql(out[["providers"]])))
 
-  counts <- DBI::dbGetQuery(con, "
+  group_counts <- vapply(names(groups), function(g) sprintf(
+    ", (SELECT count(*) FROM providers WHERE %s) AS %s",
+    .qi(paste0("is_", g)), .qi(paste0("n_", g))), character(1))
+  counts <- DBI::dbGetQuery(con, sprintf("
     SELECT (SELECT count(*) FROM narrow)                    AS providers,
            (SELECT count(*) FROM narrow WHERE entity_type = '1') AS individuals,
-           (SELECT count(*) FROM tax_long)                  AS taxonomy_rows,
-           (SELECT count(*) FROM providers WHERE is_aprn)   AS aprn_providers")
+           (SELECT count(*) FROM tax_long)                  AS taxonomy_rows
+           %s", paste(group_counts, collapse = " ")))
   counts[] <- lapply(counts, as.numeric)
   stopifnot("duplicate NPIs in the input" =
               DBI::dbGetQuery(con, "SELECT count(DISTINCT npi) AS n FROM narrow")$n == counts$providers)
-  say(sprintf("done: %s providers (%s individuals), %s taxonomy rows, %s APRN providers",
-              format(counts$providers, big.mark = ","), format(counts$individuals, big.mark = ","),
-              format(counts$taxonomy_rows, big.mark = ","), format(counts$aprn_providers, big.mark = ",")))
+  fmt <- function(x) format(x, big.mark = ",")
+  say(sprintf("done: %s providers (%s individuals), %s taxonomy rows%s",
+              fmt(counts$providers), fmt(counts$individuals), fmt(counts$taxonomy_rows),
+              paste0(vapply(names(groups), function(g)
+                sprintf(", %s %s", fmt(counts[[paste0("n_", g)]]), g), character(1)), collapse = "")))
   invisible(list(files = out, counts = counts))
 }
