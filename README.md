@@ -62,12 +62,15 @@ On the June 2026 file (Apple laptop): 43 seconds, about 4 GB of memory at the de
 `memory_limit = "8GB"`. Lower `memory_limit` on smaller machines; work beyond it spills
 to a temporary folder.
 
-## A pitfall this avoids
+## A note on `UNPIVOT`
 
-The natural one-line reshape, DuckDB's grouped `UNPIVOT`, drops a whole slot when any of
-its four columns is blank. Blank license numbers are common in NPPES, so on the June 2026
-file that silently loses 24,507 taxonomy rows, including APRN taxonomies for 96
-providers. `nppesreshape` keeps a slot whenever its taxonomy code is present.
+By default, DuckDB's grouped `UNPIVOT` drops a whole slot when any of its four columns is
+blank. Blank license fields are common in NPPES: on the June 2026 file, the default drops
+about 4.5 million of 12.0 million taxonomy rows (37%).
+
+You don't need this package to avoid that. `UNPIVOT INCLUDE NULLS`, followed by
+`WHERE taxonomy IS NOT NULL`, gives the same taxonomy rows. `nppesreshape` is a
+convenience: one call that also builds the provider table, group flags and name counts.
 
 ## Definitions
 

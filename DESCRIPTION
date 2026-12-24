@@ -3,10 +3,11 @@ Title: Reshape the NPPES Provider File into Analysis-Ready Tables
 Version: 0.2.0
 Authors@R: person("Jeffrey", "Wen", role = c("aut", "cre", "cph"),
     email = "jeffrey_wen@brown.edu")
-Description: Converts the CMS National Plan and Provider Enumeration System
-    (NPPES) monthly dissemination file
-    <https://download.cms.gov/nppes/NPI_Files.html>, which stores up to 15 taxonomy and
-    license slots side by side in one row per provider, into long Parquet
+Description: Converts the Centers for Medicare & Medicaid Services (CMS)
+    National Plan and Provider Enumeration System (NPPES) monthly
+    dissemination file <https://download.cms.gov/nppes/NPI_Files.html>, which
+    stores up to 15 taxonomy and license slots side by side in one row per
+    provider, into long Parquet
     tables: one row per provider and taxonomy slot, plus a provider table with
     5-digit ZIP codes, a flag for each provider group (e.g. advanced practice
     registered nurses, physicians) and name-uniqueness counts. Runs out of core
