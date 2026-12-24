@@ -14,6 +14,8 @@ Description: Converts the CMS National Plan and Provider Enumeration System
     is kept whenever its taxonomy code is present, even if its license fields
     are blank.
 License: MIT + file LICENSE
+URL: https://github.com/mjierui/nppesreshape
+BugReports: https://github.com/mjierui/nppesreshape/issues
 Encoding: UTF-8
 Depends: R (>= 4.1)
 Imports: DBI, duckdb
