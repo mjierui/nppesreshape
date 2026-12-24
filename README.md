@@ -6,7 +6,7 @@ The [NPPES dissemination file](https://download.cms.gov/nppes/NPI_Files.html) li
 US health care provider with an NPI: about 9.6 million rows and 330 columns (11.5 GB).
 Each provider can have up to 15 taxonomies (specialties), each with a license number,
 license state and "primary" switch, stored side by side as 60 numbered columns. Asking
-"is this provider a nurse practitioner?" means checking 15 columns.
+"is this provider a nurse practitioner?" requires one to check 15 columns.
 
 `nppesreshape` reshapes the file into two Parquet tables:
 
@@ -19,7 +19,7 @@ license state and "primary" switch, stored side by side as 60 numbered columns. 
 
 ```r
 # install.packages("remotes")
-remotes::install_github("<user>/nppesreshape")
+remotes::install_github("mjierui/nppesreshape")
 ```
 
 ## Use
@@ -60,7 +60,7 @@ dbGetQuery(con, "
 
 On the June 2026 file (Apple laptop): 43 seconds, about 4 GB of memory at the default
 `memory_limit = "8GB"`. Lower `memory_limit` on smaller machines; work beyond it spills
-to a temporary folder. It uses every CPU core unless you set `threads`, e.g. `threads = 2`.
+to a temporary folder.
 
 ## A pitfall this avoids
 
