@@ -36,7 +36,7 @@ aprn_taxonomy <- function() {
 }
 
 # A 10-character code (a full NPPES taxonomy code) matches exactly; a shorter one
-# matches every taxonomy that starts with it.
+# matches as a prefix.
 .taxonomy_condition <- function(codes, col = "taxonomy") {
   parts <- ifelse(nchar(codes) >= 10,
                   sprintf("%s = %s", col, .ql(codes)),
@@ -46,7 +46,8 @@ aprn_taxonomy <- function() {
 
 .check_groups <- function(groups) {
   if (!is.list(groups)) {
-    stop("groups must be a named list of taxonomy codes, e.g. list(aprn = aprn_taxonomy())",
+    stop("groups must be a named list of taxonomy codes, e.g. list(aprn = aprn_taxonomy()) ",
+         "or list(physician = c('207', '208'))",
          call. = FALSE)
   }
   if (!length(groups)) return(groups)
@@ -67,10 +68,16 @@ aprn_taxonomy <- function() {
 }
 
 nppes_reshape <- function(input, out_dir, groups = list(aprn = aprn_taxonomy()),
-                          memory_limit = "8GB", overwrite = FALSE, quiet = FALSE) {
+                          memory_limit = "8GB", threads = NULL,
+                          overwrite = FALSE, quiet = FALSE) {
   stopifnot(is.character(input), length(input) == 1,
             is.character(out_dir), length(out_dir) == 1, nzchar(input), nzchar(out_dir))
   groups <- .check_groups(groups)
+  if (!is.null(threads) &&
+      (!is.numeric(threads) || length(threads) != 1 || is.na(threads) ||
+       threads < 1 || threads != round(threads))) {
+    stop("threads must be NULL (use every core) or one whole number, 1 or more", call. = FALSE)
+  }
   if (!file.exists(input)) stop("input file not found: ", input, call. = FALSE)
   say <- function(...) if (!quiet) message(...)
 
@@ -83,8 +90,7 @@ nppes_reshape <- function(input, out_dir, groups = list(aprn = aprn_taxonomy()),
          paste(out[file.exists(out)], collapse = ", "), call. = FALSE)
   }
 
-  # A file-backed work database in tempdir(), removed on exit, so large tables can
-  # spill to disk instead of filling memory.
+  # Spillover to disk
   work <- tempfile("nppesreshape_")
   dir.create(work)
   con <- DBI::dbConnect(duckdb::duckdb(), dbdir = file.path(work, "work.duckdb"))
@@ -94,10 +100,11 @@ nppes_reshape <- function(input, out_dir, groups = list(aprn = aprn_taxonomy()),
   }, add = TRUE)
   run <- function(sql) invisible(DBI::dbExecute(con, sql))
   run(sprintf("SET memory_limit = %s", .ql(memory_limit)))
+  if (!is.null(threads)) run(sprintf("SET threads = %d", as.integer(threads)))
   run("SET preserve_insertion_order = false")
   run(sprintf("SET temp_directory = %s", .ql(file.path(work, "spill"))))
 
-  # Check the header before the long scan, so a wrong file fails in seconds.
+  # Check the header before a long scan
   header <- DBI::dbGetQuery(con, sprintf("DESCRIBE SELECT * FROM %s", .read_csv_sql(input)))$column_name
   missing <- setdiff(.base_cols, header)
   if (length(missing)) {
@@ -118,7 +125,7 @@ nppes_reshape <- function(input, out_dir, groups = list(aprn = aprn_taxonomy()),
                     collapse = ", "),
               .read_csv_sql(input)))
 
-  # One SELECT per slot, stacked. A slot is kept whenever its taxonomy code is
+  # One SELECT per slot, all stacked onto one another. A slot is kept whenever its taxonomy code is
   # present, even if the license fields are blank. (DuckDB's grouped UNPIVOT would
   # drop such slots, which are common in NPPES.)
   say("[2/3] reshaping taxonomy slots to long ...")

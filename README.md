@@ -60,7 +60,7 @@ dbGetQuery(con, "
 
 On the June 2026 file (Apple laptop): 43 seconds, about 4 GB of memory at the default
 `memory_limit = "8GB"`. Lower `memory_limit` on smaller machines; work beyond it spills
-to a temporary folder.
+to a temporary folder. It uses every CPU core unless you set `threads`, e.g. `threads = 2`.
 
 ## A pitfall this avoids
 

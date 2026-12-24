@@ -1,7 +1,10 @@
+
+reshape2t <- function(...) nppes_reshape(..., threads = 2)
+
 run_fixture <- function() {
   out <- tempfile("out_")
-  res <- nppes_reshape(make_fixture(fixture_rows), out, quiet = TRUE)
-  con <- DBI::dbConnect(duckdb::duckdb())
+  res <- reshape2t(make_fixture(fixture_rows), out, quiet = TRUE)
+  con <- DBI::dbConnect(duckdb::duckdb(config = list(threads = "2")))
   on.exit(DBI::dbDisconnect(con, shutdown = TRUE))
   q <- function(f) DBI::dbGetQuery(con, sprintf("SELECT * FROM read_parquet('%s')", f))
   list(res = res, tax = q(res$files[["taxonomy_long"]]), prov = q(res$files[["providers"]]))
@@ -62,18 +65,18 @@ test_that("counts are returned", {
 
 test_that("wrong file and existing output give clear errors", {
   bad <- tempfile(fileext = ".csv"); writeLines("a,b\n1,2", bad)
-  expect_error(nppes_reshape(bad, tempfile(), quiet = TRUE), "missing columns")
-  expect_error(nppes_reshape("no_such_file.csv", tempfile(), quiet = TRUE), "not found")
-  expect_error(nppes_reshape(make_fixture(fixture_rows), "", quiet = TRUE))
+  expect_error(reshape2t(bad, tempfile(), quiet = TRUE), "missing columns")
+  expect_error(reshape2t("no_such_file.csv", tempfile(), quiet = TRUE), "not found")
+  expect_error(reshape2t(make_fixture(fixture_rows), "", quiet = TRUE))
   out <- dirname(r$res$files[[1]])
-  expect_error(nppes_reshape(make_fixture(fixture_rows), out, quiet = TRUE), "already exists")
+  expect_error(reshape2t(make_fixture(fixture_rows), out, quiet = TRUE), "already exists")
 })
 
 test_that("custom groups: prefix and exact codes, one flag and count each", {
   out <- tempfile("grp_")
-  res <- nppes_reshape(make_fixture(fixture_rows), out, quiet = TRUE,
+  res <- reshape2t(make_fixture(fixture_rows), out, quiet = TRUE,
                        groups = list(rn = "163w", fnp = "363LF0000X", midwife = "367A00000X"))
-  con <- DBI::dbConnect(duckdb::duckdb())
+  con <- DBI::dbConnect(duckdb::duckdb(config = list(threads = "2")))
   on.exit(DBI::dbDisconnect(con, shutdown = TRUE))
   p <- DBI::dbGetQuery(con, sprintf("SELECT * FROM read_parquet('%s') ORDER BY npi",
                                     res$files[["providers"]]))
@@ -87,8 +90,8 @@ test_that("custom groups: prefix and exact codes, one flag and count each", {
 })
 
 test_that("no groups gives the core columns only", {
-  res <- nppes_reshape(make_fixture(fixture_rows), tempfile("none_"), groups = list(), quiet = TRUE)
-  con <- DBI::dbConnect(duckdb::duckdb())
+  res <- reshape2t(make_fixture(fixture_rows), tempfile("none_"), groups = list(), quiet = TRUE)
+  con <- DBI::dbConnect(duckdb::duckdb(config = list(threads = "2")))
   on.exit(DBI::dbDisconnect(con, shutdown = TRUE))
   p <- DBI::dbGetQuery(con, sprintf("SELECT * FROM read_parquet('%s')", res$files[["providers"]]))
   expect_false(any(grepl("^is_|^n_same_name_", names(p))))
@@ -97,9 +100,29 @@ test_that("no groups gives the core columns only", {
 
 test_that("bad groups give clear errors", {
   f <- make_fixture(fixture_rows)
-  expect_error(nppes_reshape(f, tempfile(), groups = "363L", quiet = TRUE), "named list")
-  expect_error(nppes_reshape(f, tempfile(), groups = list("363L"), quiet = TRUE), "name")
-  expect_error(nppes_reshape(f, tempfile(), groups = list(`Bad Name` = "363L"), quiet = TRUE), "name")
-  expect_error(nppes_reshape(f, tempfile(), groups = list(x = "363L'; DROP"), quiet = TRUE), "letters and digits")
-  expect_error(nppes_reshape(f, tempfile(), groups = list(x = character()), quiet = TRUE), "letters and digits")
+  expect_error(reshape2t(f, tempfile(), groups = "363L", quiet = TRUE), "named list")
+  expect_error(reshape2t(f, tempfile(), groups = list("363L"), quiet = TRUE), "name")
+  expect_error(reshape2t(f, tempfile(), groups = list(`Bad Name` = "363L"), quiet = TRUE), "name")
+  expect_error(reshape2t(f, tempfile(), groups = list(x = "363L'; DROP"), quiet = TRUE), "letters and digits")
+  expect_error(reshape2t(f, tempfile(), groups = list(x = character()), quiet = TRUE), "letters and digits")
+})
+
+test_that("aprn_taxonomy returns four named codes", {
+  codes <- aprn_taxonomy()
+  expect_equal(length(codes), 4)
+  expect_equal(codes[["nurse_practitioner"]], "363L")
+})
+
+test_that("bad threads values give a clear error", {
+  f <- make_fixture(fixture_rows)
+  for (bad in list(0, 1.5, "2", NA_real_, c(1, 2))) {
+    expect_error(nppes_reshape(f, tempfile(), threads = bad, quiet = TRUE), "whole number")
+  }
+})
+
+test_that("the bundled example file works", {
+  csv <- system.file("extdata", "nppes_example.csv", package = "nppesreshape")
+  res <- reshape2t(csv, tempfile("ex_"), quiet = TRUE)
+  expect_equal(res$counts$providers, 4)
+  expect_equal(res$counts$n_aprn, 2)
 })

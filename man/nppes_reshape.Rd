@@ -3,7 +3,8 @@
 \title{Reshape the NPPES dissemination file into long Parquet tables}
 \usage{
 nppes_reshape(input, out_dir, groups = list(aprn = aprn_taxonomy()),
-              memory_limit = "8GB", overwrite = FALSE, quiet = FALSE)
+              memory_limit = "8GB", threads = NULL,
+              overwrite = FALSE, quiet = FALSE)
 }
 \arguments{
 \item{input}{Path to the NPPES monthly dissemination CSV (\code{npidata_pfile_*.csv}), Version 2 layout.}
@@ -14,6 +15,7 @@ code that starts with it. Names must be lower case (letters, digits, \code{_}). 
 group \code{g} adds the columns \code{is_g} and \code{n_same_name_g}. The default is one
 group, \code{aprn}. Use \code{list()} for none.}
 \item{memory_limit}{Memory cap passed to duckdb, e.g. \code{"8GB"}. Work beyond it spills to a temporary folder.}
+\item{threads}{Number of CPU threads duckdb may use. The default, \code{NULL}, uses every core.}
 \item{overwrite}{Replace existing output files? Default \code{FALSE}.}
 \item{quiet}{Suppress progress messages.}
 }
@@ -39,12 +41,16 @@ members only).}
 Values are kept as text, exactly as written in the file.
 }
 \examples{
-\dontrun{
-res <- nppes_reshape("npidata_pfile_20260601-20260607.csv", "nppes_out")
+# A tiny made-up file with the same column names as the real one
+csv <- system.file("extdata", "nppes_example.csv", package = "nppesreshape")
+out <- tempfile("nppes_out_")
+res <- nppes_reshape(csv, out, threads = 2,
+                     groups = list(aprn = aprn_taxonomy(), physician = c("207", "208")))
 res$counts
+unlink(out, recursive = TRUE)
 
-# APRNs plus physicians (taxonomy codes 207* and 208*)
-nppes_reshape("npidata.csv", "nppes_out2",
-              groups = list(aprn = aprn_taxonomy(), physician = c("207", "208")))
+\dontrun{
+# The real monthly file (about 11 GB), downloaded from CMS
+nppes_reshape("npidata_pfile_20260601-20260607.csv", "nppes_out")
 }
 }
